@@ -1,6 +1,8 @@
 package ru.teamnightmare.db;
 
 import org.sqlite.SQLiteConfig;
+import ru.teamnightmare.source.GeneratedOrderData;
+import ru.teamnightmare.validation.OrderValidator;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,13 +19,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /** Простой JDBC-коннектор. Каждый метод открывает и закрывает собственное соединение. */
 public final class Database {
     private static final String COLUMNS =
             "order_id, order_number, status_code, amount_kopecks, batch_id, created_at, updated_at";
-    private static final Set<String> STATUSES = Set.of("NEW", "PAID", "SHIPPED", "DONE", "CANCELLED");
 
     private final Path path;
 
@@ -82,22 +82,17 @@ public final class Database {
                     }
                     version = result.getInt(1);
                 }
-                if (version == 0) {
-                    String schema;
-                    try (var input = Database.class.getResourceAsStream("/db/001_schema.sql")) {
-                        if (input == null) {
-                            throw new SQLException("Не найден ресурс схемы. Выполните mvn compile");
-                        }
-                        schema = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-                    } catch (IOException exception) {
-                        throw new SQLException("Не удалось прочитать схему SQLite", exception);
-                    }
-                    // Xerial executeUpdate выполняет весь SQL-скрипт, включая тело триггера.
-                    statement.executeUpdate(schema);
-                    statement.execute("PRAGMA user_version = 1");
-                } else if (version != 1) {
+                if (version < 0 || version > 2) {
                     throw new SQLException("Неподдерживаемая версия схемы SQLite: " + version);
                 }
+                if (version == 0) {
+                    statement.executeUpdate(readSchema("001_schema.sql"));
+                    version = 1;
+                }
+                if (version == 1) {
+                    statement.executeUpdate(readSchema("002_auto_numbers.sql"));
+                }
+                statement.execute("PRAGMA user_version = 2");
                 statement.execute("COMMIT");
             } catch (SQLException | RuntimeException exception) {
                 try {
@@ -112,14 +107,9 @@ public final class Database {
 
     /** Создаёт заказ со статусом NEW; batchId может быть null. Возвращает строку из БД. */
     public Order createOrder(String orderNumber, long amountKopecks, Long batchId) throws SQLException {
-        if (orderNumber == null || orderNumber.isBlank() || orderNumber.indexOf('\0') >= 0
-                || orderNumber.codePointCount(0, orderNumber.length()) > 64
-                || orderNumber.codePoints().anyMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c))) {
-            throw new IllegalArgumentException("Номер заказа: от 1 до 64 символов без пробельных символов");
-        }
-        if (amountKopecks < 0) {
-            throw new IllegalArgumentException("Сумма в копейках не может быть отрицательной");
-        }
+        OrderValidator.validateInputNumber(orderNumber);
+        OrderValidator.validateAmount(amountKopecks);
+        OrderValidator.validateBatchId(batchId);
         String sql = "INSERT INTO orders (order_number, amount_kopecks, batch_id) VALUES (?, ?, ?) RETURNING " + COLUMNS;
         try (Connection connection = openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -153,7 +143,7 @@ public final class Database {
 
     /** Читает страницу заказов в стабильном порядке, не загружая всю таблицу. */
     public List<Order> listOrders(int limit, int offset) throws SQLException {
-        if (limit < 1 || limit > 1000 || offset < 0) {
+        if (!OrderValidator.isValidPage(limit, offset)) {
             throw new IllegalArgumentException("Размер страницы: 1–1000; смещение: не меньше 0");
         }
         String sql = "SELECT " + COLUMNS + " FROM orders ORDER BY order_id LIMIT ? OFFSET ?";
@@ -173,9 +163,7 @@ public final class Database {
 
     /** Возвращает false, если заказ не найден. Переходы между статусами здесь не ограничены. */
     public boolean updateOrderStatus(long orderId, String statusCode) throws SQLException {
-        if (statusCode == null || !STATUSES.contains(statusCode)) {
-            throw new IllegalArgumentException("Неизвестный код статуса заказа");
-        }
+        OrderValidator.validateStatus(statusCode);
         try (Connection connection = openConnection();
              PreparedStatement statement = connection.prepareStatement(
                      "UPDATE orders SET status_code = ? WHERE order_id = ?")) {
@@ -191,6 +179,122 @@ public final class Database {
              PreparedStatement statement = connection.prepareStatement("DELETE FROM orders WHERE order_id = ?")) {
             statement.setLong(1, orderId);
             return statement.executeUpdate() == 1;
+        }
+    }
+
+    /** Создаёт пакет RANDOM целиком; результат возвращается только после COMMIT. */
+    public List<Order> createRandomBatch(List<GeneratedOrderData> values) throws SQLException {
+        if (values == null) {
+            throw new IllegalArgumentException("Данные пакета обязательны");
+        }
+        List<GeneratedOrderData> snapshot = List.copyOf(values);
+        OrderValidator.validateCount(snapshot.size());
+        try (Connection connection = openConnection(); var transaction = connection.createStatement()) {
+            transaction.execute("BEGIN IMMEDIATE");
+            try {
+                long batchId;
+                try (var statement = connection.prepareStatement(
+                        "INSERT INTO import_batch(source_code, requested_count) VALUES ('RANDOM', ?) RETURNING batch_id")) {
+                    statement.setInt(1, snapshot.size());
+                    try (var result = statement.executeQuery()) {
+                        if (!result.next()) {
+                            throw new SQLException("БД не вернула ID пакета");
+                        }
+                        batchId = result.getLong(1);
+                    }
+                }
+                List<Order> orders = new ArrayList<>(snapshot.size());
+                for (GeneratedOrderData value : snapshot) {
+                    orders.add(createAutomaticOrder(connection, batchId, value));
+                }
+                try (var statement = connection.prepareStatement(
+                        "UPDATE import_batch SET loaded_count = ? WHERE batch_id = ?")) {
+                    statement.setInt(1, orders.size());
+                    statement.setLong(2, batchId);
+                    statement.executeUpdate();
+                }
+                transaction.execute("COMMIT");
+                return List.copyOf(orders);
+            } catch (SQLException | RuntimeException exception) {
+                try {
+                    transaction.execute("ROLLBACK");
+                } catch (SQLException rollbackError) {
+                    exception.addSuppressed(rollbackError);
+                }
+                throw exception;
+            }
+        }
+    }
+
+    private static Order createAutomaticOrder(Connection connection, long batchId, GeneratedOrderData value)
+            throws SQLException {
+        String number;
+        // Старые базы могли содержать AUTO-номера. Занятые значения пропускаются под блокировкой писателя.
+        while (true) {
+            try (var statement = connection.prepareStatement(
+                    "UPDATE order_number_sequence SET last_value = last_value + 1 " +
+                    "WHERE sequence_id = 1 AND last_value < 9223372036854775807 " +
+                    "RETURNING 'AUTO-' || printf('%012d', last_value)")) {
+                try (var result = statement.executeQuery()) {
+                    if (!result.next()) {
+                        throw new SQLException("Исчерпан диапазон автоматических номеров или отсутствует счётчик");
+                    }
+                    number = result.getString(1);
+                }
+            }
+            try (var statement = connection.prepareStatement("SELECT 1 FROM orders WHERE order_number = ?")) {
+                statement.setString(1, number);
+                try (var result = statement.executeQuery()) {
+                    if (!result.next()) {
+                        break;
+                    }
+                }
+            }
+        }
+        long id;
+        try (var statement = connection.prepareStatement(
+                "INSERT INTO orders(order_number, amount_kopecks, batch_id) VALUES (?, 0, ?) " +
+                "RETURNING order_id, order_number")) {
+            statement.setString(1, number);
+            statement.setLong(2, batchId);
+            try (var result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new SQLException("БД не вернула созданный заказ");
+                }
+                id = result.getLong("order_id");
+                number = result.getString("order_number");
+            }
+        }
+        try (var statement = connection.prepareStatement(
+                "UPDATE orders SET status_code = ?, amount_kopecks = ? WHERE order_id = ? AND order_number = ?")) {
+            statement.setString(1, value.statusCode());
+            statement.setLong(2, value.amountKopecks());
+            statement.setLong(3, id);
+            statement.setString(4, number);
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("Не удалось заполнить созданный заказ");
+            }
+        }
+        // Читаем после UPDATE: RETURNING не включает изменения AFTER-триггера updated_at.
+        try (var statement = connection.prepareStatement("SELECT " + COLUMNS + " FROM orders WHERE order_id = ?")) {
+            statement.setLong(1, id);
+            try (var result = statement.executeQuery()) {
+                if (!result.next()) {
+                    throw new SQLException("Созданный заказ не найден");
+                }
+                return readOrder(result);
+            }
+        }
+    }
+
+    private static String readSchema(String name) throws SQLException {
+        try (var input = Database.class.getResourceAsStream("/db/" + name)) {
+            if (input == null) {
+                throw new SQLException("Не найден ресурс схемы " + name + ". Выполните mvn compile");
+            }
+            return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            throw new SQLException("Не удалось прочитать схему SQLite", exception);
         }
     }
 

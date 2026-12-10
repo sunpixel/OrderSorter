@@ -68,7 +68,7 @@ class DatabaseIntegrationTest {
         assertEquals(3, scalar("SELECT count(*) FROM data_source"));
         assertEquals(4, scalar("SELECT count(*) FROM sort_strategy"));
         assertEquals(3, scalar("SELECT count(*) FROM comparator"));
-        assertEquals(1, scalar("PRAGMA user_version"));
+        assertEquals(2, scalar("PRAGMA user_version"));
     }
 
     @Test
@@ -150,9 +150,9 @@ class DatabaseIntegrationTest {
     @Test
     void refusesUnknownSchemaVersionWithoutChangingData() throws Exception {
         Order order = database.createOrder("Версия", 0, null);
-        execute("PRAGMA user_version = 2");
+        execute("PRAGMA user_version = 99");
         assertThrows(SQLException.class, database::initialize);
-        assertEquals(2, scalar("PRAGMA user_version"));
+        assertEquals(99, scalar("PRAGMA user_version"));
         assertEquals(order, database.findOrder(order.orderId()).orElseThrow());
     }
 
@@ -164,6 +164,39 @@ class DatabaseIntegrationTest {
         assertEquals(0, scalar("PRAGMA user_version"));
         assertEquals(0, scalar("SELECT count(*) FROM sqlite_schema WHERE name = 'order_status'"));
         assertEquals(1, scalar("SELECT count(*) FROM sqlite_schema WHERE name = 'orders'"));
+    }
+
+    @Test
+    void migratesVersionOneWithoutLosingOrders() throws Exception {
+        database = Database.at(directory.resolve("version-one.db"));
+        try (var connection = database.openConnection(); var statement = connection.createStatement();
+             var input = Database.class.getResourceAsStream("/db/001_schema.sql")) {
+            assertNotNull(input);
+            statement.executeUpdate(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            statement.execute("PRAGMA user_version = 1");
+            statement.executeUpdate("INSERT INTO orders(order_number, amount_kopecks) VALUES ('AUTO-000000000001', 100)");
+        }
+        database.initialize();
+        assertEquals(2, scalar("PRAGMA user_version"));
+        assertEquals(1, scalar("SELECT count(*) FROM orders"));
+        var generated = new ru.teamnightmare.source.RandomDataSource(database).generate(1, 1, 1).getFirst();
+        assertEquals("AUTO-000000000002", generated.orderNumber());
+    }
+
+    @Test
+    void duplicateLegacyAutomaticNumbersRollBackMigration() throws Exception {
+        database = Database.at(directory.resolve("duplicate-legacy.db"));
+        try (var connection = database.openConnection(); var statement = connection.createStatement();
+             var input = Database.class.getResourceAsStream("/db/001_schema.sql")) {
+            assertNotNull(input);
+            statement.executeUpdate(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            statement.execute("PRAGMA user_version = 1");
+            statement.executeUpdate("INSERT INTO orders(order_number, amount_kopecks) VALUES ('AUTO-1', 1), ('AUTO-1', 2)");
+        }
+        assertThrows(SQLException.class, database::initialize);
+        assertEquals(1, scalar("PRAGMA user_version"));
+        assertEquals(2, scalar("SELECT count(*) FROM orders"));
+        assertEquals(0, scalar("SELECT count(*) FROM sqlite_schema WHERE name = 'order_number_sequence'"));
     }
 
     private void execute(String sql) throws SQLException {

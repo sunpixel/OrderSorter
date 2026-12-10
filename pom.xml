@@ -29,7 +29,7 @@
                 <directory>sql</directory>
                 <targetPath>db</targetPath>
                 <includes>
-                    <include>001_schema.sql</include>
+                    <include>*.sql</include>
                 </includes>
             </resource>
         </resources>
