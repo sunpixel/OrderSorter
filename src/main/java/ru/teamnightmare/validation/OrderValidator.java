@@ -1,6 +1,6 @@
 package ru.teamnightmare.validation;
 
-import ru.teamnightmare.db.Order;
+import ru.teamnightmare.model.Order;
 
 import java.util.List;
 

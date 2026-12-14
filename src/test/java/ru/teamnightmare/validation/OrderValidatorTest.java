@@ -73,16 +73,16 @@ class OrderValidatorTest {
         assertFalse(OrderValidator.isValidInputOrder("ORD-1", "NEW", null, null));
         assertFalse(OrderValidator.isValidInputOrder("ORD-1", "NEW", 0L, -1L));
         var now = java.time.OffsetDateTime.parse("2026-12-10T12:00:00Z");
-        assertTrue(OrderValidator.isValidOrder(new ru.teamnightmare.db.Order(
+        assertTrue(OrderValidator.isValidOrder(new ru.teamnightmare.model.Order(
                 1, "AUTO-1", "NEW", 0, null, now, now)));
         assertFalse(OrderValidator.isValidOrder(null));
-        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.db.Order(
+        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.model.Order(
                 0, "ORD-1", "NEW", 0, null, now, now)));
-        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.db.Order(
+        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.model.Order(
                 1, "ORD-1", "NEW", 0, null, null, now)));
-        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.db.Order(
+        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.model.Order(
                 1, "ORD-1", "NEW", 0, null, now, null)));
-        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.db.Order(
+        assertFalse(OrderValidator.isValidOrder(new ru.teamnightmare.model.Order(
                 1, "ORD-1", "NEW", 0, null, now, now.minusSeconds(1))));
     }
 

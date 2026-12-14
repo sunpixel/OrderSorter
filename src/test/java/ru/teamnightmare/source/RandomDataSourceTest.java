@@ -4,7 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ru.teamnightmare.db.Database;
-import ru.teamnightmare.db.Order;
+import ru.teamnightmare.model.Order;
 
 import java.nio.file.Path;
 import java.sql.SQLException;

@@ -1,5 +1,7 @@
 package ru.teamnightmare.db;
 
+import ru.teamnightmare.model.Order;
+
 import org.sqlite.SQLiteConfig;
 import ru.teamnightmare.source.GeneratedOrderData;
 import ru.teamnightmare.validation.OrderValidator;
@@ -283,6 +285,75 @@ public final class Database {
                     throw new SQLException("Созданный заказ не найден");
                 }
                 return readOrder(result);
+            }
+        }
+    }
+
+    /** Сохраняет проверенный пакет FILE/MANUAL целиком, включая исходные статусы. */
+    public List<Order> createInputBatch(String source, String fileName,
+                                       List<ru.teamnightmare.model.InputOrder> values) throws SQLException {
+        if (!"FILE".equals(source) && !"MANUAL".equals(source)) {
+            throw new IllegalArgumentException("Ожидается источник FILE или MANUAL");
+        }
+        if ("FILE".equals(source) && (fileName == null || fileName.isBlank())) {
+            throw new IllegalArgumentException("Имя файла обязательно");
+        }
+        List<ru.teamnightmare.model.InputOrder> snapshot = List.copyOf(values);
+        OrderValidator.validateCount(snapshot.size());
+        try (Connection connection = openConnection(); var transaction = connection.createStatement()) {
+            transaction.execute("BEGIN IMMEDIATE");
+            try {
+                long batchId;
+                try (var statement = connection.prepareStatement(
+                        "INSERT INTO import_batch(source_code, file_name, requested_count) VALUES (?, ?, ?) RETURNING batch_id")) {
+                    statement.setString(1, source);
+                    statement.setString(2, fileName);
+                    statement.setInt(3, snapshot.size());
+                    try (var result = statement.executeQuery()) {
+                        if (!result.next()) throw new SQLException("БД не вернула ID пакета");
+                        batchId = result.getLong(1);
+                    }
+                }
+                List<Order> orders = new ArrayList<>(snapshot.size());
+                try (var statement = connection.prepareStatement(
+                        "INSERT INTO orders(order_number, status_code, amount_kopecks, batch_id) VALUES (?, ?, ?, ?) RETURNING " + COLUMNS)) {
+                    for (var value : snapshot) {
+                        statement.setString(1, value.orderNumber());
+                        statement.setString(2, value.statusCode());
+                        statement.setLong(3, value.amountKopecks());
+                        statement.setLong(4, batchId);
+                        try (var result = statement.executeQuery()) {
+                            if (!result.next()) throw new SQLException("БД не вернула заказ");
+                            orders.add(readOrder(result));
+                        }
+                    }
+                }
+                try (var statement = connection.prepareStatement("UPDATE import_batch SET loaded_count = ? WHERE batch_id = ?")) {
+                    statement.setInt(1, orders.size());
+                    statement.setLong(2, batchId);
+                    statement.executeUpdate();
+                }
+                transaction.execute("COMMIT");
+                return List.copyOf(orders);
+            } catch (SQLException | RuntimeException exception) {
+                try { transaction.execute("ROLLBACK"); }
+                catch (SQLException rollback) { exception.addSuppressed(rollback); }
+                throw exception;
+            }
+        }
+    }
+
+    /** Читает выборку одним SELECT: согласованный снимок даже при параллельных вставках. */
+    public List<Order> readOrders(int count) throws SQLException {
+        OrderValidator.validateCount(count);
+        try (Connection connection = openConnection();
+             var statement = connection.prepareStatement("SELECT " + COLUMNS + " FROM orders ORDER BY order_id LIMIT ?")) {
+            statement.setInt(1, count);
+            try (var result = statement.executeQuery()) {
+                List<Order> orders = new ArrayList<>();
+                while (result.next()) orders.add(readOrder(result));
+                if (orders.size() != count) throw new IllegalArgumentException("В БД недостаточно заказов для выбранной длины");
+                return List.copyOf(orders);
             }
         }
     }

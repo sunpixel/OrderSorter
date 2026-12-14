@@ -1,7 +1,7 @@
 package ru.teamnightmare.source;
 
 import ru.teamnightmare.db.Database;
-import ru.teamnightmare.db.Order;
+import ru.teamnightmare.model.Order;
 import ru.teamnightmare.validation.OrderValidator;
 
 import java.sql.SQLException;
@@ -12,7 +12,7 @@ import java.util.random.RandomGenerator;
 import java.util.stream.IntStream;
 
 /** Генерирует значения через Stream и сохраняет весь пакет RANDOM атомарно. */
-public final class RandomDataSource {
+public final class RandomDataSource implements DataSource {
     private final Database database;
     private final RandomGenerator random;
 
@@ -38,6 +38,11 @@ public final class RandomDataSource {
                         nextAmount(minimumKopecks, maximumKopecks)))
                 .toList();
         return database.createRandomBatch(values);
+    }
+
+    /** Диапазон по умолчанию для общего контракта: 0–100000 копеек. */
+    @Override public List<Order> load(int count) throws SQLException {
+        return generate(count, 0, 100_000);
     }
 
     private long nextAmount(long minimum, long maximum) {
