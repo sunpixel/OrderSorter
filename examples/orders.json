@@ -1,0 +1,5 @@
+[
+  {"orderNumber": "ЗАКАЗ-001", "statusCode": "NEW", "amountKopecks": 12000},
+  {"orderNumber": "ЗАКАЗ-002", "statusCode": "PAID", "amountKopecks": 3501},
+  {"orderNumber": "ЗАКАЗ-003", "statusCode": "DONE", "amountKopecks": 800}
+]

@@ -1,0 +1,4 @@
+orderNumber	statusCode	amountKopecks
+ЗАКАЗ-001	NEW	12000
+ЗАКАЗ-002	PAID	3501
+ЗАКАЗ-003	DONE	800
