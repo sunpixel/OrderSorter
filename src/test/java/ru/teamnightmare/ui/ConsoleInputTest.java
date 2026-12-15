@@ -13,7 +13,7 @@ class ConsoleInputTest {
         assertThrows(EOFException.class, () -> input.text("Далее: "));
     }
     @Test void acceptsMaximumAmount() throws IOException {
-        var input = new ConsoleInput(new BufferedReader(new StringReader("-1\n9223372036854775807\n")), new PrintWriter(new StringWriter()));
+        var input = new ConsoleInput(new BufferedReader(new StringReader("-1\n9223372036854775807\n92233720368547758,07\n")), new PrintWriter(new StringWriter()));
         assertEquals(Long.MAX_VALUE, input.amount("Сумма: "));
     }
 }

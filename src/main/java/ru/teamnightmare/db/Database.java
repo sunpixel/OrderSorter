@@ -343,7 +343,17 @@ public final class Database {
         }
     }
 
-    /** Читает выборку одним SELECT: согласованный снимок даже при параллельных вставках. */
+    /** Количество сохранённых заказов; результат может измениться при работе других клиентов. */
+    public long countOrders() throws SQLException {
+        try (Connection connection = openConnection();
+             var statement = connection.createStatement();
+             var result = statement.executeQuery("SELECT count(*) FROM orders")) {
+            if (!result.next()) throw new SQLException("Не удалось получить количество заказов");
+            return result.getLong(1);
+        }
+    }
+
+    /** Читает выборку одним SELECT: согласованный снимок даже при параллельных изменениях. */
     public List<Order> readOrders(int count) throws SQLException {
         OrderValidator.validateCount(count);
         try (Connection connection = openConnection();

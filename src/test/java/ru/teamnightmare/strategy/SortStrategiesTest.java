@@ -66,13 +66,32 @@ class SortStrategiesTest {
             Order thirdEven = order(5, "E", "CANCELLED", 8);
             CustomOrderList actual = orders(firstEven, firstOdd, secondEven, secondOdd, thirdEven);
 
-            new EvenValuesSort(delegate).sort(actual, new OrderNumberComparator());
+            new EvenValuesSort(delegate).sort(actual, new OrderAmountKopecksComparator());
 
             assertSame(secondEven, actual.get(0));
             assertSame(firstOdd, actual.get(1));
             assertSame(thirdEven, actual.get(2));
             assertSame(secondOdd, actual.get(3));
             assertSame(firstEven, actual.get(4));
+        }
+    }
+
+    @Test
+    void evenValuesSortRespectsSelectedField() {
+        for (SortStrategy delegate : new SortStrategy[]{new BubbleSort(), new InsertionSort(), new SelectionSort(), new EvenOddSort()}) {
+            Order first = order(1, "Z", "NEW", 2);
+            Order odd = order(2, "M", "PAID", 3);
+            Order last = order(3, "A", "DONE", 100);
+            var byNumber = orders(first, odd, last);
+            new EvenValuesSort(delegate).sort(byNumber, new OrderNumberComparator());
+            assertSame(last, byNumber.get(0));
+            assertSame(odd, byNumber.get(1));
+            assertSame(first, byNumber.get(2));
+            var byStatus = orders(last, odd, first);
+            new EvenValuesSort(delegate).sort(byStatus, new OrderStatusComparator());
+            assertSame(first, byStatus.get(0));
+            assertSame(odd, byStatus.get(1));
+            assertSame(last, byStatus.get(2));
         }
     }
 

@@ -9,7 +9,6 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-// Перенесён из feature/sqlite-integration (898a327), логика теста сохранена.
 // ПРЕДЛОЖЕНИЕ: объединить этот исторический сценарий с новым OrderBuilderIntegrationTest.
 // Оба теста сохранены при интеграции, чтобы не удалять работу автора молча.
 class ShouldSaveBuilderDatabaseTest {

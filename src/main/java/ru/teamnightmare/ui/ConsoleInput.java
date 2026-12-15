@@ -43,7 +43,7 @@ public final class ConsoleInput {
         }, "Введите целое число от " + minimum + " до " + maximum));
     }
     public long amount(String prompt) throws IOException {
-        return Long.parseLong(validated(prompt, OrderValidator::isValidAmountText,
-                "Нужна целая неотрицательная сумма в копейках в диапазоне long"));
+        return Money.parseRubles(validated(prompt, Money::isValidRubles,
+                "Введите неотрицательную сумму в рублях, например 123,45; максимум 92233720368547758,07"));
     }
 }
