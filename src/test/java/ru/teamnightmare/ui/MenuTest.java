@@ -12,7 +12,7 @@ class MenuTest {
     @Test void cyclesAfterManualSortAndDatabaseRead() throws Exception {
         var db = Database.at(directory.resolve("menu.db"));
         db.initialize();
-        String commands = "4\n2\nB\nPAID\n10\nA\nNEW\n2\n2\n1\n3\n1\n1\n2\n2\n4\n2\n3\n1\n1\n0\n";
+        String commands = "4\n2\nB\nPAID\n10\nA\nNEW\n2\n2\n1\n3\n1\n1\n1\n2\n2\n4\n2\n3\n1\n1\n0\n";
         var text = new StringWriter();
         new Menu(db, new BufferedReader(new StringReader(commands)), new PrintWriter(text, true)).run();
         assertFalse(text.toString().contains("Ошибка"), text.toString());
@@ -51,7 +51,7 @@ class MenuTest {
         var db = Database.at(directory.resolve("rubles.db"));
         db.initialize();
         var text = new StringWriter();
-        new Menu(db, new BufferedReader(new StringReader("4\n1\nA\nNEW\n123,45\n1\n1\n3\n1\n1\n0\n")), new PrintWriter(text, true)).run();
+        new Menu(db, new BufferedReader(new StringReader("4\n1\nA\nNEW\n123,45\n1\n1\n3\n1\n1\n1\n0\n")), new PrintWriter(text, true)).run();
         assertEquals(12345, db.listOrders(10, 0).getFirst().amountKopecks());
         assertTrue(text.toString().contains("123 руб. 45 коп."));
     }

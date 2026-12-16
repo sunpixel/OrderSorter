@@ -12,11 +12,12 @@ public final class OrderValidator {
     private OrderValidator() {
     }
 
-    /** Проверяет формат любого номера, включая уже выданный БД AUTO-номер. */
+    /** Управляющие и форматирующие символы опасны при выводе номера в терминал. */
     public static boolean isValidNumber(String number) {
-        return number != null && !number.isBlank() && number.indexOf('\0') < 0
+        return number != null && !number.isBlank()
                 && number.codePointCount(0, number.length()) <= 64
-                && number.codePoints().noneMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c));
+                && number.codePoints().noneMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c)
+                        || Character.isISOControl(c) || Character.getType(c) == Character.FORMAT);
     }
 
     /** Номер из ручного ввода или файла не может занимать зарезервированный префикс. */
@@ -95,7 +96,7 @@ public final class OrderValidator {
 
     // Совместимый API для слоя сохранения: те же правила, но с диагностикой на русском.
     public static void validateNumber(String number) {
-        require(isValidNumber(number), "Номер заказа: от 1 до 64 символов без пробельных символов и NUL");
+        require(isValidNumber(number), "Номер заказа: от 1 до 64 символов без пробельных, управляющих и форматирующих символов");
     }
 
     public static void validateInputNumber(String number) {
